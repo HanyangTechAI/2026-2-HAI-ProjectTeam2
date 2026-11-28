@@ -347,7 +347,6 @@ with tab_demo:
                         with st.container(border=True):
                             show_ans = st.toggle("🔍 정답 보기 (실물 페달 데모 전용)", value=False, key=f"ans_{sel_name}")
                             if show_ans:
-                                top1_pedal = cands[0].get("pedal") or PEDALS.get(cands[0]["effect_type"], "")
                                 st.markdown(f"**실물 페달:** {ref_pedal or '-'}")
                                 if knobs_clock:
                                     if isinstance(knobs_clock, dict):
@@ -355,11 +354,15 @@ with tab_demo:
                                     else:
                                         k_str = str(knobs_clock)
                                     st.markdown(f"**실물 노브 위치:** {k_str}")
-                                if ref_pedal and (
-                                    ref_pedal.lower() in top1_pedal.lower()
-                                    or top1_pedal.lower() in ref_pedal.lower()
-                                ):
+                                # 라벨 이름("Boss BD2" vs "BOSS BD-2 …")은 표기가 달라 내부 키로 비교
+                                truth = data.get("truth_drive")
+                                ranks = [c.get("drive") for c in cands]
+                                if truth and ranks and ranks[0] == truth:
                                     st.success("정답 페달이 1위에 나왔습니다.")
+                                elif truth in ranks:
+                                    st.info(f"정답 페달이 {ranks.index(truth) + 1}위에 나왔습니다 (3개 안).")
+                                elif not truth:
+                                    st.caption("7종에 없는 페달입니다. 가장 비슷한 설정을 제안합니다.")
 
             # 지표 요약 (톤 거리 / 앰프 크런치 안내)
             m1, m2 = st.columns(2)

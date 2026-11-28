@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ToneMatch 데모</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">TONEMATCH</span>
+      <span class="brand-sub">내 페달로 찾는 비슷한 기타 톤</span>
+    </div>
+    <div class="top-actions">
+      <button id="focusBtn" class="ghost" title="목록을 숨기고 화면을 크게 (F)">녹화 모드</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div id="sampleList" class="sample-list"></div>
+      <p class="side-note">결과는 공통 기타 연주(Fender Strat) 기준입니다.</p>
+    </aside>
+
+    <main class="stage" id="stage">
+      <section class="target-row">
+        <div class="target-card">
+          <div class="eyebrow" id="targetKind">목표 톤</div>
+          <h1 id="targetTitle">불러오는 중…</h1>
+          <div class="flow">
+            <span>목표 톤</span><i></i><span>AFx-Rep 비교</span><i></i><span>내 페달 설정 3개</span>
+          </div>
+        </div>
+        <div class="answer-card" id="answerCard" hidden>
+          <button id="answerBtn" class="ghost small">정답 보기</button>
+          <div id="answerBody" class="answer-body" hidden></div>
+        </div>
+      </section>
+
+      <section class="board-wrap">
+        <div class="board-head">
+          <h2>비슷한 설정 3개</h2>
+          <span class="hint">페달을 누르면 그 설정의 소리를 들려줍니다</span>
+        </div>
+        <div class="board" id="board"></div>
+        <div class="chain" id="chain"></div>
+      </section>
+
+      <section class="console">
+        <div class="sources" id="sources" role="tablist"></div>
+        <div class="console-row">
+          <button id="playBtn" class="play" aria-label="재생">
+            <svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z"/></svg>
+            <svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+          <div class="progress" id="progress"><div class="bar" id="bar"></div></div>
+          <span class="time" id="time">0:00</span>
+          <div class="reverb" id="reverb">
+            <span>리버브</span>
+            <button data-room="" class="on">없음</button>
+            <button data-room="_room1">약</button>
+            <button data-room="_room2">강</button>
+          </div>
+          <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
+        </div>
+        <p class="console-note" id="sourceNote"></p>
+      </section>
+    </main>
+  </div>
+
+  <audio id="audio" preload="auto"></audio>
+  <script src="app.js"></script>
+</body>
+</html>

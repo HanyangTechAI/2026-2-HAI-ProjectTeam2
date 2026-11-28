@@ -1,5 +1,7 @@
 # Tone Match 화면 데모
 
+> 발표 영상용 페달 모양 화면은 [web/README.md](web/README.md)를 보세요 (`python demo/web/serve.py`).
+
 기타 이펙터 체인 추정 프로젝트의 로컬 Streamlit 첫 화면입니다.
 오디오 재생과 추정 로직 없이 동작하며, 모든 노브 값은 고정된 예시입니다.
 보유 이펙터를 선택하면 해당 이펙터만 예시 체인에 표시됩니다.

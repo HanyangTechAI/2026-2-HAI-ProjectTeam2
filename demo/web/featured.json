@@ -1,0 +1,13 @@
+{
+  "_설명": "featured = 영상에서 보여줄 추천 예시 (순서대로 '추천 시연'에 표시). 폴더 이름을 바꾸고 새로고침하면 반영. titles = 화면 표시 이름 덮어쓰기",
+  "featured": [
+    "ibanez_ts808dx_drive_12_tone_12_level_12",
+    "green_day_when_i_come_around",
+    "black_sabbath_paranoid_rhino"
+  ],
+  "titles": {
+    "blitzkrieg_bop_ramones": "Ramones - Blitzkrieg Bop",
+    "the_taste_of_pomegranate_thornapple": "Thornapple - The Taste of Pomegranate",
+    "the_white_stripes_fell_in_love_with_a_girl_the_w": "The White Stripes - Fell in Love with a Girl"
+  }
+}
