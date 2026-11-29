@@ -97,6 +97,13 @@ def build_manifest(bundle):
                 "candidates": candidates_of(d),
                 "dries": dries_of(folder, kind, d),
             })
+        if kind == "isolated":  # 녹음 속 클린 연주(같은 기타 · 같은 리프)를 원음으로 한 결과가 있는 것 → 맨 위 그룹
+            matched = [it for it in items if any(d["name"] == "dry_clean" for d in it["dries"])]
+            items = [it for it in items if it not in matched]
+            for i, it in enumerate(matched, 1):
+                it["title"] = f"클린 → 페달 녹음 {i}"
+            if matched:
+                groups.insert(0, {"kind": kind, "label": "내 클린 연주 → 페달 녹음", "items": matched})
         if items:
             groups.append({"kind": kind, "label": label, "items": items})
     return {"featured": featured.get("featured", []), "titles": featured.get("titles", {}), "groups": groups}

@@ -166,7 +166,7 @@ function renderList() {
   const sections = [];
   const featured = (state.manifest.featured || []).map((id) => state.items.get(id)).filter(Boolean);
   const groups = state.manifest.groups.map((g) => [`${g.label} (${g.items.length})`, g.items]);
-  sections.push(groups.shift());  // 내 기타 원음 → 목표 톤 (짝이 맞는 원음)이 맨 위
+  sections.push(groups.shift());  // 짝이 맞는 원음 그룹(내 클린 연주 → 페달 녹음)이 맨 위
   if (featured.length) sections.push(["추천 시연", featured]);
   sections.push(...groups);
   list.innerHTML = sections.map(([label, items]) => `
