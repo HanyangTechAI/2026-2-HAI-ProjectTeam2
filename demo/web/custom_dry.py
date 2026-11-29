@@ -247,6 +247,45 @@ def cmd_paired(a):
         print(f"{out.name} ← {sid}", flush=True)
 
 
+def front_strat(seconds):
+    """공통 Strat 연주(IDMT FS_Lick1)를 연주가 시작되는 '처음'부터 자름 (기존 common_dry는 가장 큰 구간, 2.0초부터)."""
+    import io
+    import zipfile
+    from stylematch.evaluate import DRY_NAME, IDMT_ZIP
+    with zipfile.ZipFile(IDMT_ZIP) as z:
+        x, sr = sf.read(io.BytesIO(z.read(DRY_NAME)), dtype="float32", always_2d=True)
+    x = x.mean(axis=1)
+    s = playing_start(x)
+    d = x[s:s + int(seconds * SR)]
+    return (d * (10 ** (-12 / 20) / np.max(np.abs(d)))).astype(np.float32)
+
+
+def cmd_frontdry(a):
+    """공통 Strat 원음을 처음부터 자른 파일만 만듦 (VST 불필요) → --out"""
+    write(Path(a.out), front_strat(a.seconds))
+    print(f"→ {a.out}")
+
+
+def cmd_restrat(a):
+    """기타 원음(공통 Strat)을 연주 처음부터로 바꾸고, 이미 찾은 설정으로 결과를 다시 렌더 (VST 필요).
+    --dry: frontdry로 만든 wav (없으면 IDMT 원본에서 직접 자름)"""
+    bundle = Path(a.bundle)
+    dry = load_dry(a.dry, a.seconds) if a.dry else front_strat(a.seconds)
+    for kind in ("separated", "isolated"):
+        for rj in sorted((bundle / kind).glob("*/result.json")):
+            if a.only and rj.parent.name not in a.only:
+                continue
+            t0 = time.perf_counter()
+            folder = rj.parent
+            old = json.loads(rj.read_text(encoding="utf-8"))
+            target, _ = sf.read(folder / "target.wav", dtype="float32")
+            te = embed_long(target, SR)
+            extra = {k: v for k, v in old.items() if k != "candidates"}
+            extra["dry_clip"] = {"from": "front", "seconds": round(len(dry) / SR, 2)}
+            finalize(folder, dry, target, [c["chain"] for c in old["candidates"]], te, extra)
+            print(f"{kind[:3]} {folder.name[:40]:40s} ({time.perf_counter() - t0:.0f}s)", flush=True)
+
+
 def cmd_cleanclip(a):
     """실물 녹음 앞부분의 클린 연주를 clean.wav로 저장 (듣기용 '실물 원음', VST 불필요). 목표와 같은 음량 기준."""
     bundle = Path(a.bundle)
@@ -293,6 +332,14 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("adjust").add_argument("--json", required=True, help="serve.py가 만든 요청 JSON")
+    fd = sub.add_parser("frontdry")
+    fd.add_argument("--out", required=True)
+    fd.add_argument("--seconds", type=float, default=5.5)
+    rs = sub.add_parser("restrat")
+    rs.add_argument("--bundle", required=True)
+    rs.add_argument("--dry", help="frontdry로 만든 wav")
+    rs.add_argument("--seconds", type=float, default=5.5)
+    rs.add_argument("--only", nargs="+")
     pp = sub.add_parser("paired")
     pp.add_argument("--bundle", required=True)
     pp.add_argument("--src", required=True, help="results/step2_real_v1 폴더 (search/shards/*/samples/ 포함)")
@@ -311,7 +358,7 @@ def main(argv=None):
     r.add_argument("--search", action="store_true", help="이 원음으로 처음부터 다시 탐색")
     a = p.parse_args(argv)
     {"targets": cmd_targets, "clean": cmd_clean, "render": cmd_render, "cleanclip": cmd_cleanclip,
-     "adjust": cmd_adjust, "paired": cmd_paired}[a.cmd](a)
+     "adjust": cmd_adjust, "paired": cmd_paired, "frontdry": cmd_frontdry, "restrat": cmd_restrat}[a.cmd](a)
 
 
 if __name__ == "__main__":
