@@ -145,11 +145,12 @@ function ampSVG(db) {
 // ---------- 상태 ----------
 const $ = (id) => document.getElementById(id);
 const audio = $("audio");
-const state = { manifest: null, items: new Map(), cur: null, rank: 1, src: "res", room: "" };
+const state = { manifest: null, items: new Map(), cur: null, dry: 0, rank: 1, src: "res", room: "" };
+const D = () => state.cur.dries[state.dry];  // 지금 고른 기타 원음 (결과 · 후보가 원음마다 다름)
 
 const SOURCES = [
   { key: "target", k: "목표", n: () => "목표 톤", file: () => "target.wav", room: false, note: () => "따라 하고 싶은 기준 소리" },
-  { key: "dry",    k: "원재료", n: () => "기타 원음", file: () => "dry.wav", room: false, note: () => "이펙터 없는 공통 Strat 연주 — 아래 소리들은 모두 이 연주에 설정을 건 것" },
+  { key: "dry",    k: "원재료", n: () => "기타 원음", file: () => "dry.wav", room: false, note: () => `이펙터 없는 ${D().label} — 대조 · 결과는 모두 이 연주에 설정을 건 소리` },
   { key: "base",   k: "대조", n: () => "1위 페달 기본 노브", file: () => "baseline_default.wav", room: false, note: () => "노브를 찾기 전: 1위 페달을 기본값으로 둔 소리" },
   { key: "res",    k: "결과", n: () => `${state.rank}위 설정`, file: () => `top${state.rank}${state.room}.wav`, room: true, note: () => "찾은 노브 + 앰프 크런치, 음량은 목표에 맞춤" },
   { key: "eq",     k: "결과 + 녹음 EQ", n: () => `${state.rank}위 + EQ`, file: () => `top${state.rank}_eq${state.room}.wav`, room: true, note: () => "+EQ: 원곡 녹음의 밝기를 맞춘 참고 소리 (실제로는 앰프 EQ로 비슷하게 맞출 수 있음)" },
@@ -182,19 +183,37 @@ function select(id) {
   const it = state.items.get(id);
   if (!it) return;
   state.cur = it;
+  state.dry = 0;  // 따로 만든 원음이 있으면 그것부터 (목록 맨 앞), 없으면 공통 Strat
   state.rank = 1;
   if (location.hash.slice(1) !== id) history.replaceState(null, "", `#${id}`);
   document.querySelectorAll(".item").forEach((b) => b.classList.toggle("on", b.dataset.id === id));
   $("targetKind").textContent = it.kind === "isolated" ? "목표 톤 · 실물 페달 녹음" : "목표 톤 · 실제 곡에서 분리한 기타";
   $("targetTitle").textContent = titleOf(it);
+  renderDries();
   renderAnswer();
   renderBoard();
   setSource("target", { reset: true });
 }
 
+function renderDries() {
+  $("dries").innerHTML = state.cur.dries.map((d, i) =>
+    `<button data-i="${i}" class="${i === state.dry ? "on" : ""}" title="${d.mode === "apply" ? "찾은 설정을 이 원음에 그대로 적용" : "이 원음으로 찾은 결과"}">${d.label}</button>`).join("");
+  $("dries").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => selectDry(+b.dataset.i)));
+}
+
+function selectDry(i) {
+  if (i === state.dry) return;
+  state.dry = i;
+  state.rank = 1;
+  renderDries();
+  renderAnswer();
+  renderBoard();
+  if (state.src !== "target") setSource(state.src);
+  else renderSources();
+}
+
 function renderBoard() {
-  const it = state.cur;
-  $("board").innerHTML = it.candidates.map((c) => {
+  $("board").innerHTML = D().candidates.map((c) => {
     const p = PEDALS[c.drive];
     const db = +c.amp_crunch_db || 0;
     return `<button class="slot" data-rank="${c.rank}">
@@ -226,8 +245,8 @@ function setRank(r) {
 
 function markRank() {
   document.querySelectorAll(".slot").forEach((el) => el.classList.toggle("on", +el.dataset.rank === state.rank));
-  const c = state.cur.candidates[state.rank - 1];
-  $("chain").innerHTML = `<span>기타 (Strat)</span><i>→</i><span class="hl">${PEDALS[c.drive].name}</span><i>→</i><span class="hl">앰프 크런치 ${(+c.amp_crunch_db || 0).toFixed(1)} dB</span><i>→</i><span>캐비닛 (Marshall 4x12)</span>${state.room ? `<i>→</i><span class="hl">리버브 ${state.room === "_room1" ? "약" : "강"}</span>` : ""}`;
+  const c = D().candidates[state.rank - 1];
+  $("chain").innerHTML = `<span>${D().label}</span><i>→</i><span class="hl">${PEDALS[c.drive].name}</span><i>→</i><span class="hl">앰프 크런치 ${(+c.amp_crunch_db || 0).toFixed(1)} dB</span><i>→</i><span>캐비닛 (Marshall 4x12)</span>${state.room ? `<i>→</i><span class="hl">리버브 ${state.room === "_room1" ? "약" : "강"}</span>` : ""}`;
 }
 
 // ---------- 정답 ----------
@@ -243,7 +262,7 @@ function renderAnswer() {
     const val = /^\d+(\.\d+)?$/.test(v || "") ? `${v}시` : (v || "");
     return `${k} ${val}`;
   }).join(" · ");
-  const ranks = it.candidates.map((c) => c.drive);
+  const ranks = D().candidates.map((c) => c.drive);
   let badge;
   if (!it.truth_drive) badge = `<span class="badge none">7종에 없는 페달 → 가장 비슷한 설정을 제안</span>`;
   else if (ranks[0] === it.truth_drive) badge = `<span class="badge good">정답 페달이 1위</span>`;
@@ -259,7 +278,9 @@ $("answerBtn").addEventListener("click", () => {
 });
 
 // ---------- 재생 ----------
-function has(file) { return state.cur.files.includes(file); }
+// 목표는 샘플 폴더, 나머지(원음 · 대조 · 결과)는 고른 원음 폴더에서
+const baseFor = (file) => (file === "target.wav" ? state.cur.base : D().base);
+function has(file) { return (file === "target.wav" ? state.cur.files : D().files).includes(file); }
 
 function renderSources() {
   $("sources").innerHTML = SOURCES.map((s, i) => `
@@ -277,7 +298,7 @@ function setSource(key, opts = {}) {
   let file = s.file();
   if (!has(file) && s.room) { state.room = ""; file = s.file(); markRank(); syncRoomButtons(); }
   renderSources();
-  const url = state.cur.base + file.split("/").map(encodeURIComponent).join("/");
+  const url = baseFor(file) + encodeURIComponent(file);
   if (audio.dataset.url === url) return;
   const playing = !audio.paused && !opts.reset;
   const t = opts.reset ? 0 : audio.currentTime;
@@ -322,7 +343,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === "Space") { e.preventDefault(); audio.paused ? audio.play() : audio.pause(); }
   else if (/^[1-5]$/.test(e.key)) { const s = SOURCES[+e.key - 1]; if (has(s.file())) { setSource(s.key); audio.play(); } }
-  else if (e.key === "ArrowRight") setRank(Math.min(state.cur.candidates.length, state.rank + 1));
+  else if (e.key === "ArrowRight") setRank(Math.min(D().candidates.length, state.rank + 1));
   else if (e.key === "ArrowLeft") setRank(Math.max(1, state.rank - 1));
   else if (e.key === "r" || e.key === "R") {
     const order = ["", "_room1", "_room2"];
@@ -331,14 +352,45 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "f" || e.key === "F") toggleFocus();
 });
 
+// ---------- 원음 올리기 ----------
+$("dryFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const it = state.cur;
+  const search = $("reSearch").checked;
+  const status = $("upStatus");
+  status.className = "up-status";
+  status.textContent = search ? "이 원음으로 다시 찾는 중… (1–2분)" : "찾은 설정을 이 원음에 거는 중… (10–20초)";
+  const label = file.name.replace(/\.wav$/i, "").slice(0, 24);
+  try {
+    const r = await fetch(`api/render?sample=${encodeURIComponent(`${it.kind}/${it.id}`)}&search=${search ? 1 : 0}&label=${encodeURIComponent(label)}`,
+      { method: "POST", body: file });
+    const res = await r.json();
+    if (!res.ok) throw new Error(res.error);
+    await loadManifest();
+    const fresh = state.items.get(it.id);
+    select(it.id);
+    selectDry(fresh.dries.findIndex((d) => d.name === res.dry));
+    status.textContent = "완료 — 이 원음으로 만든 결과입니다";
+  } catch (err) {
+    status.className = "up-status err";
+    status.textContent = `실패: ${err.message}`;
+  }
+});
+
 // ---------- 시작 ----------
+async function loadManifest() {
+  const m = await (await fetch("manifest.json", { cache: "no-store" })).json();
+  state.manifest = m;
+  state.items.clear();
+  for (const g of m.groups) for (const it of g.items) state.items.set(it.id, it);
+  renderList();
+  return m;
+}
 if (new URLSearchParams(location.search).has("focus")) toggleFocus();  // ?focus 로 열면 바로 녹화 모드
-fetch("manifest.json", { cache: "no-store" })
-  .then((r) => r.json())
+loadManifest()
   .then((m) => {
-    state.manifest = m;
-    for (const g of m.groups) for (const it of g.items) state.items.set(it.id, it);
-    renderList();
     const first = location.hash.slice(1) || (m.featured || [])[0] || m.groups[0]?.items[0]?.id;
     select(state.items.has(first) ? first : m.groups[0].items[0].id);
   })

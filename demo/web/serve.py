@@ -15,12 +15,15 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent.parent
@@ -57,6 +60,25 @@ def recording_title(data):
     return f"{label} · {knobs}" if knobs else label
 
 
+def candidates_of(data):
+    return [{k: c.get(k) for k in ("rank", "drive", "pedal", "knobs", "amp_crunch_db", "afx_distance")}
+            for c in data.get("candidates", [])]
+
+
+def dries_of(folder, kind, data):
+    """원음 목록: 공통 Strat(샘플 폴더) + dry_<이름>/ 폴더들 (custom_dry.py가 만든 것)."""
+    base = f"bundle/{kind}/{folder.name}/"
+    out = []
+    for sub in sorted(folder.glob("dry_*/result.json")):
+        d = json.loads(sub.read_text(encoding="utf-8"))
+        out.append({"name": sub.parent.name, "label": d.get("dry_label") or sub.parent.name[4:],
+                    "mode": d.get("mode"), "base": f"{base}{sub.parent.name}/",
+                    "files": sorted(p.name for p in sub.parent.glob("*.wav")), "candidates": candidates_of(d)})
+    out.append({"name": "", "label": "공통 Strat 연주", "mode": "search", "base": base,
+                "files": sorted(p.name for p in folder.glob("*.wav")), "candidates": candidates_of(data)})
+    return out
+
+
 def build_manifest(bundle):
     featured_file = WEB / "featured.json"
     featured = json.loads(featured_file.read_text(encoding="utf-8")) if featured_file.is_file() else {}
@@ -76,18 +98,74 @@ def build_manifest(bundle):
                 "truth_drive": d.get("truth_drive"),
                 "reference_pedal": d.get("reference_pedal_label"),
                 "knobs_clock": d.get("knobs_clock"),
-                "candidates": [{k: c.get(k) for k in ("rank", "drive", "pedal", "knobs", "amp_crunch_db", "afx_distance")}
-                               for c in d.get("candidates", [])],
+                "candidates": candidates_of(d),
+                "dries": dries_of(folder, kind, d),
             })
         if items:
             groups.append({"kind": kind, "label": label, "items": items})
     return {"featured": featured.get("featured", []), "titles": featured.get("titles", {}), "groups": groups}
 
 
+def project_python(arg):
+    """VST 렌더링이 되는 프로젝트 가상환경 python (없으면 지금 python)."""
+    if arg:
+        return arg
+    for p in (ROOT / ".venv-cnn" / "Scripts" / "python.exe", ROOT / ".venv" / "Scripts" / "python.exe",
+              ROOT / ".venv-cnn" / "bin" / "python", ROOT / ".venv" / "bin" / "python"):
+        if p.is_file():
+            return str(p)
+    return sys.executable
+
+
+def render_upload(bundle, py, sample, wav, search, label):
+    """올린 원음으로 custom_dry.py render 실행 → (성공 여부, 메시지)."""
+    kind, _, sid = sample.partition("/")
+    folder = bundle / kind / sid
+    if kind not in ("separated", "isolated") or not (folder / "result.json").is_file() or "/" in sid or ".." in sid:
+        return False, "샘플을 찾지 못했습니다."
+    name = time.strftime("up%m%d_%H%M%S")
+    upload = folder / f"dry_{name}_input.wav"
+    upload.write_bytes(wav)
+    cmd = [py, str(WEB / "custom_dry.py"), "render", "--bundle", str(bundle), "--sample", sample,
+           "--dry", str(upload), "--name", name, "--label", label or "올린 원음"] + (["--search"] if search else [])
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    upload.unlink(missing_ok=True)
+    if proc.returncode == 0:
+        return True, f"dry_{name}"
+    shutil.rmtree(folder / f"dry_{name}", ignore_errors=True)  # 실패하면 반쯤 만든 폴더를 남기지 않음
+    err = (proc.stderr or proc.stdout).strip().splitlines()
+    last = err[-1] if err else "알 수 없는 오류"
+    if "VST" in last or "플러그인" in last or "passthrough" in last.lower():
+        last = "VST 플러그인이 소리를 처리하지 않습니다 (MultiDrive PRO 체험판 · 라이선스 상태 확인 필요)."
+    return False, last
+
+
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, bundle=None, **kwargs):
+    def __init__(self, *args, bundle=None, py=None, **kwargs):
         self.bundle = bundle
+        self.py = py
         super().__init__(*args, directory=str(WEB), **kwargs)
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        if url.path != "/api/render":
+            self.send_error(404)
+            return
+        q = parse_qs(url.query)
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 < size <= 100 * 1024 * 1024:
+            self.send_error(400, "wav 파일이 비었거나 100 MB를 넘습니다")
+            return
+        ok, msg = render_upload(self.bundle, self.py, q.get("sample", [""])[0], self.rfile.read(size),
+                                q.get("search", ["0"])[0] == "1", q.get("label", [""])[0])
+        body = json.dumps({"ok": ok, "dry": msg if ok else None, "error": None if ok else msg},
+                          ensure_ascii=False).encode("utf-8")
+        self.send_response(200 if ok else 500)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         path = unquote(urlparse(self.path).path)
@@ -121,11 +199,13 @@ def main(argv=None):
     p.add_argument("--bundle", help="demo_bundle_v1 폴더 (separated/, isolated/ 포함)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-open", action="store_true", help="브라우저 자동으로 열지 않기")
+    p.add_argument("--py", help="원음 올리기 렌더링에 쓸 python (기본: .venv-cnn → .venv → 지금 python)")
     a = p.parse_args(argv)
     bundle = find_bundle(a.bundle)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), partial(Handler, bundle=bundle))
+    py = project_python(a.py)
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), partial(Handler, bundle=bundle, py=py))
     url = f"http://127.0.0.1:{a.port}/"
-    print(f"번들: {bundle}\n페이지: {url}  (종료: Ctrl+C)")
+    print(f"번들: {bundle}\n렌더링 python: {py}\n페이지: {url}  (종료: Ctrl+C)")
     if not a.no_open:
         webbrowser.open(url)
     try:

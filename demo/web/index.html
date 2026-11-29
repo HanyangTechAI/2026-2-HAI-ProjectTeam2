@@ -32,6 +32,15 @@
           <div class="flow">
             <span>목표 톤</span><i></i><span>AFx-Rep 비교</span><i></i><span>내 페달 설정 3개</span>
           </div>
+          <div class="dry-row">
+            <span class="dry-label">기타 원음</span>
+            <div class="dries" id="dries"></div>
+            <label class="upload" title="클린 기타 wav를 올리면 이 원음에 설정을 걸어 다시 만듭니다">
+              + 내 원음 올리기<input type="file" id="dryFile" accept=".wav,audio/wav" hidden>
+            </label>
+            <label class="research"><input type="checkbox" id="reSearch"> 이 원음으로 다시 찾기 (1–2분)</label>
+            <span class="up-status" id="upStatus"></span>
+          </div>
         </div>
         <div class="answer-card" id="answerCard" hidden>
           <button id="answerBtn" class="ghost small">정답 보기</button>

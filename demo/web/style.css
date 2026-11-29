@@ -56,6 +56,17 @@ body.focus .sidebar { display: none; }
 .flow { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; flex-wrap: wrap; }
 .flow i { width: 22px; height: 1px; background: #4a5368; position: relative; }
 .flow i::after { content: ""; position: absolute; right: -1px; top: -3px; border: 3.5px solid transparent; border-left: 5px solid #4a5368; }
+.dry-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
+.dry-label { color: var(--muted); margin-right: 2px; }
+.dries { display: flex; gap: 6px; flex-wrap: wrap; }
+.dries button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; color: var(--muted); font-size: 13px; }
+.dries button.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.upload { border: 1px dashed #4a5368; border-radius: 999px; padding: 5px 12px; color: var(--muted); cursor: pointer; }
+.upload:hover { color: var(--text); border-color: #6b7590; }
+.research { color: var(--muted); display: flex; gap: 5px; align-items: center; }
+.up-status { color: var(--accent); }
+.up-status.err { color: #ff7b7b; }
+body.focus .upload, body.focus .research { display: none; }
 .answer-card { width: 300px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .answer-body { font-size: 14px; line-height: 1.6; }
 .answer-body b { color: var(--text); }
