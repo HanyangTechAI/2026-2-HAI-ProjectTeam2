@@ -235,6 +235,10 @@ class Handler(SimpleHTTPRequestHandler):
             return str(WEB / "__not_found__")
         return super().translate_path(path)
 
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")  # 번들을 다시 만들면 새로고침만으로 새 소리가 나오게
+        super().end_headers()
+
     def log_message(self, fmt, *args):
         if args and str(args[1]).startswith(("4", "5")):
             super().log_message(fmt, *args)

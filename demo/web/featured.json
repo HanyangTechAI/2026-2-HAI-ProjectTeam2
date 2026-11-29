@@ -2,9 +2,9 @@
   "_설명": "featured = 영상에서 보여줄 추천 예시 (순서대로 '추천 시연'에 표시). 폴더 이름을 바꾸고 새로고침하면 반영. titles = 화면 표시 이름 덮어쓰기",
   "featured": [
     "boss_bd2_level_14_tone_12_gain_13",
+    "ibanez_tubescreamer_drive_min_tone_12_level_max",
     "pair_02",
-    "green_day_when_i_come_around",
-    "black_sabbath_paranoid_rhino"
+    "pair_11"
   ],
   "titles": {
     "blitzkrieg_bop_ramones": "Ramones - Blitzkrieg Bop",

@@ -178,7 +178,7 @@ function renderList() {
       return `<button class="item" data-id="${it.id}"><span class="dot" style="background:${p.body || "#555"}"></span>
         <span><div class="t">${titleOf(it)}</div><div class="s">${sub}</div></span></button>`;
     }).join("")}`).join("") +
-    `<p class="side-note">단축키: Space 재생 · 숫자 소리 선택 · ← → 순위 · R 리버브 · F 녹화 모드 · 노브는 위아래로 드래그</p>`;
+    `<p class="side-note">단축키: Space 재생 · 숫자 소리 선택 · ← → 순위 · R 리버브 · N/P 다음 · 이전 추천 · F 녹화 모드 · 노브는 위아래로 드래그</p>`;
   list.querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => select(b.dataset.id)));
 }
 
@@ -336,6 +336,13 @@ document.addEventListener("keydown", (e) => {
     state.room = order[(order.indexOf(state.room) + 1) % 3];
     syncRoomButtons(); markRank(); setSource(state.src);
   } else if (e.key === "f" || e.key === "F") toggleFocus();
+  else if (e.key === "n" || e.key === "N" || e.key === "p" || e.key === "P") {  // 추천 시연 다음 / 이전
+    const ids = (state.manifest.featured || []).filter((id) => state.items.has(id));
+    if (!ids.length) return;
+    const i = ids.indexOf(state.cur.id);
+    const step = e.key.toLowerCase() === "n" ? 1 : -1;
+    select(ids[((i < 0 ? -1 : i) + step + ids.length) % ids.length]);
+  }
 });
 
 // ---------- 직접 조절: 페달 노브 드래그 + 맨 끝 리버브 ----------
