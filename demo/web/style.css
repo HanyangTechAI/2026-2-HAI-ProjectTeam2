@@ -88,7 +88,7 @@ body.focus .upload, body.focus .research { display: none; }
 .rank { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .rank b { color: var(--text); font-size: 16px; }
 .slot.on .rank b { color: var(--accent); }
-.pedal-svg { width: auto; max-width: 100%; height: clamp(200px, 33vh, 330px); filter: drop-shadow(0 14px 18px #0009); }
+.pedal-svg { width: auto; max-width: 100%; height: clamp(190px, 25vh, 330px); filter: drop-shadow(0 14px 18px #0009); }
 .pname { font-size: 15px; font-weight: 700; text-align: center; }
 .pkind { font-size: 12px; color: var(--muted); text-align: center; margin-top: -6px; }
 .amp { width: 100%; max-width: 230px; display: flex; align-items: center; gap: 10px; background: #0d1016; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
@@ -105,6 +105,22 @@ body.focus .upload, body.focus .research { display: none; }
 .chain span { background: #0d1016; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
 .chain span.hl { color: var(--accent); border-color: #5a4a1a; }
 .chain i { color: #4a5368; font-style: normal; }
+
+/* 직접 조절 */
+.knob-rot { cursor: ns-resize; }
+.adjust { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
+.adj-knobs { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.adj-knobs b { color: var(--text); font-weight: 700; margin-right: 4px; }
+.adj-title { color: var(--accent); font-weight: 800; }
+.adj-knobs .changed { color: var(--accent); }
+.adj-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.adj-row label { display: flex; align-items: center; gap: 6px; }
+.adj-row input[type=range] { width: 110px; accent-color: var(--accent); }
+.adj-lab { color: var(--text); font-weight: 700; }
+.val { color: var(--text); min-width: 34px; font-variant-numeric: tabular-nums; }
+.primary { background: var(--accent); color: var(--accent-ink); border: none; border-radius: 999px; padding: 7px 16px; font-weight: 800; }
+.adj-status { color: var(--accent); }
+.adj-status.err { color: #ff7b7b; }
 
 /* 재생 콘솔 */
 .console { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; }

@@ -209,10 +209,53 @@ def cmd_render(a):
     print(json.dumps({"ok": True, "folder": str(out), "drives": [c["drive"] for c in res["candidates"]]}, ensure_ascii=False))
 
 
+def cmd_cleanclip(a):
+    """실물 녹음 앞부분의 클린 연주를 clean.wav로 저장 (듣기용 '실물 원음', VST 불필요). 목표와 같은 음량 기준."""
+    bundle = Path(a.bundle)
+    for kind, sid, folder, row in sample_dirs(bundle, a.only):
+        if kind == "isolated" and row and (CLEAN / row["source_file"]).is_file():
+            x, _ = read_mono(CLEAN / row["source_file"], SR)
+            s = playing_start(x)
+            write(folder / "clean.wav", normalize(x[s:s + int(a.seconds * SR)]))
+            print(f"{sid[:40]:40s} clean.wav {min(len(x) - s, int(a.seconds * SR)) / SR:.1f}s", flush=True)
+
+
+def cmd_adjust(a):
+    """노브 직접 조절: 요청 JSON → wav 한 개.
+    드라이브 노브 · 크런치가 원래와 같으면 이미 렌더된 소리를 쓰고(VST 불필요), 다르면 VST로 다시 렌더.
+    리버브(mix · size)는 항상 맨 마지막 단계로 적용."""
+    req = json.loads(Path(a.json).read_text(encoding="utf-8"))
+    folder, sample = Path(req["dry_dir"]), Path(req["sample_dir"])
+    rank = int(req["rank"])
+    chain = json.loads((folder / "result.json").read_text(encoding="utf-8"))["candidates"][rank - 1]["chain"]
+    drive = next(i for i in chain["chain"] if i["effect_type"] != "amp_crunch")
+    crunch = next((i for i in chain["chain"] if i["effect_type"] == "amp_crunch"), None)
+    new_vals = {k: float(req["values"].get(k, v)) for k, v in drive["values"].items()}
+    new_crunch = float(req.get("crunch", crunch["values"]["drive_db"] if crunch else 0.0))
+    same = (all(abs(new_vals[k] - float(v)) < 0.051 for k, v in drive["values"].items())
+            and abs(new_crunch - (crunch["values"]["drive_db"] if crunch else 0.0)) < 0.051)
+    if same:
+        wet, _ = sf.read(folder / f"top{rank}.wav", dtype="float32")
+    else:
+        dry, _ = sf.read(folder / "dry.wav", dtype="float32")
+        drive["values"] = new_vals
+        items = [drive, {"effect_type": "amp_crunch", "values": {"drive_db": new_crunch}}]
+        wet = np.asarray(render_match(dry, SR, {**chain, "chain": items}, match_effects()), np.float32)
+    if req.get("eq"):
+        target, _ = sf.read(sample / "target.wav", dtype="float32")
+        wet, _ = apply_spectrum_eq(wet, target, SR)
+    mix, size = float(req.get("room_mix", 0)), float(req.get("room_size", 0.6))
+    if mix > 0:
+        wet = apply_room(wet, SR, mix, size)
+    write(Path(req["out"]), wet)
+    print(json.dumps({"ok": True, "rendered": not same}))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("targets", "clean", "render"):
+    sub.add_parser("adjust").add_argument("--json", required=True, help="serve.py가 만든 요청 JSON")
+    for name in ("targets", "clean", "render", "cleanclip"):
         s = sub.add_parser(name)
         s.add_argument("--bundle", required=True)
         s.add_argument("--seconds", type=float, default=10.0, help="목표 · 원음 길이 (초)")
@@ -225,7 +268,8 @@ def main(argv=None):
     r.add_argument("--label", help="화면에 보일 원음 이름")
     r.add_argument("--search", action="store_true", help="이 원음으로 처음부터 다시 탐색")
     a = p.parse_args(argv)
-    {"targets": cmd_targets, "clean": cmd_clean, "render": cmd_render}[a.cmd](a)
+    {"targets": cmd_targets, "clean": cmd_clean, "render": cmd_render, "cleanclip": cmd_cleanclip,
+     "adjust": cmd_adjust}[a.cmd](a)
 
 
 if __name__ == "__main__":

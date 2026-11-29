@@ -30,7 +30,7 @@ function crunchDesc(db) {
 
 // ---------- SVG 그리기 ----------
 let uidSeq = 0;
-function knob(x, y, r, pct, label, ink, clockInk) {
+function knob(x, y, r, pct, label, ink, clockInk, key) {
   const ticks = [];
   for (let i = 0; i <= 10; i++) {
     const a = (-150 + 30 * i) * Math.PI / 180;
@@ -40,20 +40,20 @@ function knob(x, y, r, pct, label, ink, clockInk) {
   return `
     ${ticks.join("")}
     <circle cx="${x}" cy="${y + 2}" r="${r}" fill="#000" opacity=".45"/>
-    <g class="knob-rot" data-angle="${pctToAngle(pct)}" style="transform: rotate(-150deg)">
+    <g class="knob-rot" data-key="${key}" data-angle="${pctToAngle(pct)}" style="transform: rotate(-150deg)">
       <circle cx="${x}" cy="${y}" r="${r}" fill="url(#kg)" stroke="#050505" stroke-width="1.5"/>
       <circle cx="${x}" cy="${y}" r="${r * 0.62}" fill="none" stroke="#ffffff14"/>
       <line x1="${x}" y1="${y - r + 3}" x2="${x}" y2="${y - r * 0.35}" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
     </g>
     <text x="${x}" y="${y + r + 20}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${ink}" letter-spacing=".5">${label}</text>
-    <text x="${x}" y="${y + r + 35}" text-anchor="middle" font-size="12" font-weight="800" fill="${clockInk}">${pctToClock(pct)}</text>`;
+    <text class="clock" data-key="${key}" x="${x}" y="${y + r + 35}" text-anchor="middle" font-size="12" font-weight="800" fill="${clockInk}">${pctToClock(pct)}</text>`;
 }
 
 function knobRow(spec, values, y, ink, clockInk, xs) {
   const n = spec.knobs.length;
   const pos = xs || (n === 2 ? [72, 148] : [52, 110, 168]);
   return spec.knobs.map(([key, label, small], i) =>
-    knob(pos[i], y, small ? 15 : 20, values[key] ?? 50, label, ink, clockInk)).join("");
+    knob(pos[i], y, small ? 15 : 20, values[key] ?? 50, label, ink, clockInk, key)).join("");
 }
 
 function defs(id) {
@@ -136,7 +136,7 @@ function pedalSVG(drive, values) {
 function ampSVG(db) {
   const pct = Math.max(0, Math.min(100, (db / 15) * 100));
   return `<svg viewBox="0 0 34 34"><defs><radialGradient id="kg" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#4a4a4f"/><stop offset="1" stop-color="#0a0a0b"/></radialGradient></defs>
-    <g class="knob-rot" data-angle="${pctToAngle(pct)}" style="transform: rotate(-150deg)">
+    <g class="knob-rot" data-key="__crunch" data-angle="${pctToAngle(pct)}" style="transform: rotate(-150deg)">
       <circle cx="17" cy="17" r="13" fill="url(#kg)" stroke="#000"/>
       <line x1="17" y1="6" x2="17" y2="12" stroke="#f5c542" stroke-width="2.5" stroke-linecap="round"/>
     </g></svg>`;
@@ -148,12 +148,16 @@ const audio = $("audio");
 const state = { manifest: null, items: new Map(), cur: null, dry: 0, rank: 1, src: "res", room: "" };
 const D = () => state.cur.dries[state.dry];  // 지금 고른 기타 원음 (결과 · 후보가 원음마다 다름)
 
+// where: item = 샘플 폴더(목표 · 실물 원음), dry = 고른 원음 폴더, adj = 직접 조절로 만든 소리
+// optional: 파일이 있을 때만 버튼을 보임
 const SOURCES = [
-  { key: "target", k: "목표", n: () => "목표 톤", file: () => "target.wav", room: false, note: () => "따라 하고 싶은 기준 소리" },
-  { key: "dry",    k: "원재료", n: () => "기타 원음", file: () => "dry.wav", room: false, note: () => `이펙터 없는 ${D().label} — 대조 · 결과는 모두 이 연주에 설정을 건 소리` },
-  { key: "base",   k: "대조", n: () => "1위 페달 기본 노브", file: () => "baseline_default.wav", room: false, note: () => "노브를 찾기 전: 1위 페달을 기본값으로 둔 소리" },
-  { key: "res",    k: "결과", n: () => `${state.rank}위 설정`, file: () => `top${state.rank}${state.room}.wav`, room: true, note: () => "찾은 노브 + 앰프 크런치, 음량은 목표에 맞춤" },
-  { key: "eq",     k: "결과 + 녹음 EQ", n: () => `${state.rank}위 + EQ`, file: () => `top${state.rank}_eq${state.room}.wav`, room: true, note: () => "+EQ: 원곡 녹음의 밝기를 맞춘 참고 소리 (실제로는 앰프 EQ로 비슷하게 맞출 수 있음)" },
+  { key: "target", k: "목표", n: () => "목표 톤", file: () => "target.wav", where: "item", note: () => "따라 하고 싶은 기준 소리 (곡 · 녹음의 앞부분)" },
+  { key: "clean",  k: "실물 원음", n: () => "녹음 속 클린 연주", file: () => "clean.wav", where: "item", optional: true, note: () => "같은 녹음 앞부분의 클린 연주 — 목표(페달을 켠 소리)와 같은 기타 · 같은 연주자" },
+  { key: "dry",    k: "원재료", n: () => "기타 원음", file: () => "dry.wav", where: "dry", note: () => `이펙터 없는 ${D().label} — 대조 · 결과는 모두 이 연주에 설정을 건 소리` },
+  { key: "base",   k: "대조", n: () => "1위 페달 기본 노브", file: () => "baseline_default.wav", where: "dry", note: () => "노브를 찾기 전: 1위 페달을 기본값으로 둔 소리" },
+  { key: "res",    k: "결과", n: () => `${state.rank}위 설정`, file: () => `top${state.rank}${state.room}.wav`, where: "dry", room: true, note: () => "찾은 노브 + 앰프 크런치, 음량은 목표에 맞춤" },
+  { key: "eq",     k: "결과 + 녹음 EQ", n: () => `${state.rank}위 + EQ`, file: () => `top${state.rank}_eq${state.room}.wav`, where: "dry", room: true, note: () => "+EQ: 원곡 녹음의 밝기를 맞춘 참고 소리 (실제로는 앰프 EQ로 비슷하게 맞출 수 있음)" },
+  { key: "adj",    k: "직접 조절", n: () => "조정한 소리", file: () => "", where: "adj", optional: true, note: () => adjNote() },
 ];
 
 // ---------- 목록 ----------
@@ -163,8 +167,11 @@ function renderList() {
   const list = $("sampleList");
   const sections = [];
   const featured = (state.manifest.featured || []).map((id) => state.items.get(id)).filter(Boolean);
+  const groups = state.manifest.groups.map((g) => [`${g.label} (${g.items.length})`, g.items]);
+  const paired = state.manifest.groups[0]?.label.startsWith("클린") ? [groups.shift()] : [];
+  sections.push(...paired);  // 클린 · 이펙트 같은 리프 녹음이 맨 위
   if (featured.length) sections.push(["추천 시연", featured]);
-  for (const g of state.manifest.groups) sections.push([`${g.label} (${g.items.length})`, g.items]);
+  sections.push(...groups);
   list.innerHTML = sections.map(([label, items]) => `
     <div class="group-label">${label}</div>
     ${items.map((it) => {
@@ -174,7 +181,7 @@ function renderList() {
       return `<button class="item" data-id="${it.id}"><span class="dot" style="background:${p.body || "#555"}"></span>
         <span><div class="t">${titleOf(it)}</div><div class="s">${sub}</div></span></button>`;
     }).join("")}`).join("") +
-    `<p class="side-note">단축키: Space 재생 · 1–5 소리 · ← → 순위 · R 리버브 · F 녹화 모드</p>`;
+    `<p class="side-note">단축키: Space 재생 · 숫자 소리 선택 · ← → 순위 · R 리버브 · F 녹화 모드 · 노브는 위아래로 드래그</p>`;
   list.querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => select(b.dataset.id)));
 }
 
@@ -192,6 +199,7 @@ function select(id) {
   renderDries();
   renderAnswer();
   renderBoard();
+  resetAdj();
   setSource("target", { reset: true });
 }
 
@@ -208,6 +216,7 @@ function selectDry(i) {
   renderDries();
   renderAnswer();
   renderBoard();
+  resetAdj();
   if (state.src !== "target") setSource(state.src);
   else renderSources();
 }
@@ -221,10 +230,11 @@ function renderBoard() {
       ${pedalSVG(c.drive, c.knobs)}
       <div class="pname">${p.name}</div>
       <div class="pkind">${p.kind}</div>
-      <div class="amp">${ampSVG(db)}<div><div class="a1">앰프 크런치 ${db.toFixed(1)} dB</div><div class="a2">${crunchDesc(db)}</div></div></div>
+      <div class="amp">${ampSVG(db)}<div><div class="a1">앰프 크런치 <span class="crunch-db">${db.toFixed(1)}</span> dB</div><div class="a2 crunch-desc">${crunchDesc(db)}</div></div></div>
     </button>`;
   }).join("");
-  $("board").querySelectorAll(".slot").forEach((el) => el.addEventListener("click", () => {
+  $("board").querySelectorAll(".slot").forEach((el) => el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-key]") || drag.moved) return;  // 노브를 돌린 것이면 재생 전환하지 않음
     setRank(+el.dataset.rank);
     if (!["res", "eq"].includes(state.src)) setSource("res");
     audio.play();
@@ -237,7 +247,9 @@ function renderBoard() {
 }
 
 function setRank(r) {
+  const changed = r !== state.rank;
   state.rank = r;
+  if (changed) resetAdj();
   markRank();
   if (["res", "eq"].includes(state.src)) setSource(state.src);
   else renderSources();
@@ -278,13 +290,19 @@ $("answerBtn").addEventListener("click", () => {
 });
 
 // ---------- 재생 ----------
-// 목표는 샘플 폴더, 나머지(원음 · 대조 · 결과)는 고른 원음 폴더에서
-const baseFor = (file) => (file === "target.wav" ? state.cur.base : D().base);
-function has(file) { return (file === "target.wav" ? state.cur.files : D().files).includes(file); }
+function avail(s) {
+  if (s.where === "adj") return !!state.adjUrl;
+  return (s.where === "item" ? state.cur.files : D().files).includes(s.file());
+}
+function srcUrl(s) {
+  if (s.where === "adj") return state.adjUrl;
+  return (s.where === "item" ? state.cur.base : D().base) + encodeURIComponent(s.file());
+}
+const visibleSources = () => SOURCES.filter((s) => !s.optional || avail(s));
 
 function renderSources() {
-  $("sources").innerHTML = SOURCES.map((s, i) => `
-    <button class="src ${s.key === state.src ? "on" : ""}" data-key="${s.key}" ${has(s.file()) ? "" : "disabled"} title="단축키 ${i + 1}">
+  $("sources").innerHTML = visibleSources().map((s, i) => `
+    <button class="src ${s.key === state.src ? "on" : ""}" data-key="${s.key}" ${avail(s) ? "" : "disabled"} title="단축키 ${i + 1}">
       <div class="k">${s.k}</div><div class="n">${s.n()}</div></button>`).join("");
   $("sources").querySelectorAll(".src").forEach((b) => b.addEventListener("click", () => { setSource(b.dataset.key); audio.play(); }));
   const src = SOURCES.find((s) => s.key === state.src);
@@ -293,12 +311,12 @@ function renderSources() {
 }
 
 function setSource(key, opts = {}) {
-  state.src = key;
-  const s = SOURCES.find((x) => x.key === key);
-  let file = s.file();
-  if (!has(file) && s.room) { state.room = ""; file = s.file(); markRank(); syncRoomButtons(); }
+  let s = SOURCES.find((x) => x.key === key);
+  if (s.optional && !avail(s)) s = SOURCES[0];
+  state.src = s.key;
+  if (!avail(s) && s.room) { state.room = ""; markRank(); syncRoomButtons(); }
   renderSources();
-  const url = baseFor(file) + encodeURIComponent(file);
+  const url = srcUrl(s);
   if (audio.dataset.url === url) return;
   const playing = !audio.paused && !opts.reset;
   const t = opts.reset ? 0 : audio.currentTime;
@@ -342,7 +360,7 @@ $("focusBtn").addEventListener("click", toggleFocus);
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === "Space") { e.preventDefault(); audio.paused ? audio.play() : audio.pause(); }
-  else if (/^[1-5]$/.test(e.key)) { const s = SOURCES[+e.key - 1]; if (has(s.file())) { setSource(s.key); audio.play(); } }
+  else if (/^[1-9]$/.test(e.key)) { const s = visibleSources()[+e.key - 1]; if (s && avail(s)) { setSource(s.key); audio.play(); } }
   else if (e.key === "ArrowRight") setRank(Math.min(D().candidates.length, state.rank + 1));
   else if (e.key === "ArrowLeft") setRank(Math.max(1, state.rank - 1));
   else if (e.key === "r" || e.key === "R") {
@@ -350,6 +368,106 @@ document.addEventListener("keydown", (e) => {
     state.room = order[(order.indexOf(state.room) + 1) % 3];
     syncRoomButtons(); markRank(); setSource(state.src);
   } else if (e.key === "f" || e.key === "F") toggleFocus();
+});
+
+// ---------- 직접 조절: 페달 노브 드래그 + 맨 끝 리버브 ----------
+const drag = { key: null, moved: false };
+const curCand = () => D().candidates[state.rank - 1];
+
+function resetAdj() {
+  const c = curCand();
+  state.adj = { values: { ...c.knobs }, crunch: +c.amp_crunch_db || 0, mix: 0, size: 0.6, eq: false };
+  state.adjUrl = null;
+  if (state.src === "adj") state.src = "res";
+  $("adjStatus").textContent = "";
+  renderAdj();
+}
+
+function knobChanged(k) { return Math.abs(state.adj.values[k] - curCand().knobs[k]) >= 0.05; }
+function crunchChanged() { return Math.abs(state.adj.crunch - (+curCand().amp_crunch_db || 0)) >= 0.05; }
+function adjChanged() { return Object.keys(curCand().knobs).some(knobChanged) || crunchChanged(); }
+
+function adjNote() {
+  const a = state.adj;
+  const parts = [adjChanged() ? "조정한 노브" : "찾은 노브 그대로"];
+  if (a.eq) parts.push("녹음 EQ");
+  if (a.mix > 0) parts.push(`리버브 ${Math.round(a.mix * 100)}% · 공간 ${Math.round(a.size * 100)}%`);
+  return `${state.rank}위 ${PEDALS[curCand().drive].name}: ${parts.join(" + ")}`;
+}
+
+function renderAdj() {
+  const c = curCand(), p = PEDALS[c.drive], a = state.adj;
+  $("adjKnobs").innerHTML = `<span class="adj-title">직접 조절 · ${state.rank}위 ${p.name}</span>` +
+    p.knobs.map(([k, label]) => `<span class="${knobChanged(k) ? "changed" : ""}"><b>${label}</b>${pctToClock(a.values[k] ?? 50)} (${Math.round(a.values[k] ?? 50)}%)</span>`).join("") +
+    `<span class="${crunchChanged() ? "changed" : ""}"><b>앰프 크런치</b>${a.crunch.toFixed(1)} dB</span>` +
+    `<span>${adjChanged() ? "→ 노브를 바꿨으면 VST로 다시 렌더링" : "페달 노브를 위아래로 드래그해 돌려 보세요"}</span>`;
+  $("mix").value = Math.round(a.mix * 100);
+  $("size").value = Math.round(a.size * 100);
+  $("mixVal").textContent = `${Math.round(a.mix * 100)}%`;
+  $("sizeVal").textContent = `${Math.round(a.size * 100)}%`;
+  $("adjEq").checked = a.eq;
+}
+
+$("board").addEventListener("pointerdown", (e) => {
+  const g = e.target.closest(".knob-rot");
+  if (!g) return;
+  e.preventDefault();
+  const slot = g.closest(".slot");
+  if (+slot.dataset.rank !== state.rank) setRank(+slot.dataset.rank);
+  const key = g.dataset.key;
+  Object.assign(drag, { key, g, slot, y: e.clientY, moved: false,
+    start: key === "__crunch" ? state.adj.crunch : (state.adj.values[key] ?? 50) });
+  g.style.transition = "none";
+});
+window.addEventListener("pointermove", (e) => {
+  if (!drag.key) return;
+  const dy = drag.y - e.clientY;
+  if (Math.abs(dy) > 2) drag.moved = true;
+  if (drag.key === "__crunch") {
+    const v = Math.max(0, Math.min(15, drag.start + dy * 0.075));
+    state.adj.crunch = v;
+    drag.g.style.transform = `rotate(${pctToAngle((v / 15) * 100)}deg)`;
+    drag.slot.querySelector(".crunch-db").textContent = v.toFixed(1);
+    drag.slot.querySelector(".crunch-desc").textContent = crunchDesc(v);
+  } else {
+    const v = Math.max(0, Math.min(100, drag.start + dy * 0.5));
+    state.adj.values[drag.key] = v;
+    drag.g.style.transform = `rotate(${pctToAngle(v)}deg)`;
+    const t = drag.slot.querySelector(`.clock[data-key="${drag.key}"]`);
+    if (t) t.textContent = pctToClock(v);
+  }
+  renderAdj();
+});
+window.addEventListener("pointerup", () => {
+  if (!drag.key) return;
+  drag.g.style.transition = "";
+  drag.key = null;
+  setTimeout(() => { drag.moved = false; }, 0);
+});
+$("mix").addEventListener("input", (e) => { state.adj.mix = e.target.value / 100; renderAdj(); });
+$("size").addEventListener("input", (e) => { state.adj.size = e.target.value / 100; renderAdj(); });
+$("adjEq").addEventListener("change", (e) => { state.adj.eq = e.target.checked; });
+$("adjReset").addEventListener("click", () => { resetAdj(); renderBoard(); if (state.src === "res") setSource("res"); });
+$("adjPlay").addEventListener("click", async () => {
+  const st = $("adjStatus");
+  st.className = "adj-status";
+  st.textContent = adjChanged() ? "VST로 다시 렌더링하는 중… (몇 초)" : "만드는 중…";
+  try {
+    const a = state.adj;
+    const r = await fetch("api/adjust", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: state.cur.kind, id: state.cur.id, dry: D().name, rank: state.rank,
+        values: a.values, crunch: a.crunch, eq: a.eq, room_mix: a.mix, room_size: a.size }) });
+    const res = await r.json();
+    if (!res.ok) throw new Error(res.error);
+    state.adjUrl = res.url;
+    audio.dataset.url = "";
+    setSource("adj");
+    audio.play();
+    st.textContent = "조정한 소리 재생 중";
+  } catch (err) {
+    st.className = "adj-status err";
+    st.textContent = `실패: ${err.message}`;
+  }
 });
 
 // ---------- 원음 올리기 ----------

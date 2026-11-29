@@ -55,6 +55,18 @@
         </div>
         <div class="board" id="board"></div>
         <div class="chain" id="chain"></div>
+        <div class="adjust" id="adjust">
+          <div class="adj-knobs" id="adjKnobs"></div>
+          <div class="adj-row">
+            <span class="adj-lab">리버브 (맨 끝 단계)</span>
+            <label>양 <input type="range" id="mix" min="0" max="50" step="1"> <span id="mixVal" class="val"></span></label>
+            <label>공간 크기 <input type="range" id="size" min="20" max="90" step="1"> <span id="sizeVal" class="val"></span></label>
+            <label><input type="checkbox" id="adjEq"> + 녹음 EQ</label>
+            <button id="adjPlay" class="primary">조정한 소리 듣기</button>
+            <button id="adjReset" class="ghost small">원래대로</button>
+            <span class="adj-status" id="adjStatus"></span>
+          </div>
+        </div>
       </section>
 
       <section class="console">

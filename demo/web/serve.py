@@ -12,6 +12,7 @@ demo_bundle_v1 폴더를 그대로 읽어 목록(manifest.json)을 만들고, �
 표준 라이브러리만 사용합니다 (추가 설치 없음).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -101,9 +102,49 @@ def build_manifest(bundle):
                 "candidates": candidates_of(d),
                 "dries": dries_of(folder, kind, d),
             })
+        if kind == "isolated":  # 같은 리프의 클린(dry) · 이펙트(wet) 녹음이 함께 있는 것을 맨 위 그룹으로
+            paired = [it for it in items if "clean.wav" in it["files"]]
+            items = [it for it in items if "clean.wav" not in it["files"]]
+            if paired:
+                groups.insert(0, {"kind": kind, "label": "클린 · 이펙트 같은 리프 녹음", "items": paired})
         if items:
             groups.append({"kind": kind, "label": label, "items": items})
     return {"featured": featured.get("featured", []), "titles": featured.get("titles", {}), "groups": groups}
+
+
+def run_custom(py, args):
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    return subprocess.run([py, str(WEB / "custom_dry.py"), *args], cwd=str(ROOT), capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", env=env)
+
+
+def error_text(proc):
+    err = (proc.stderr or proc.stdout).strip().splitlines()
+    last = err[-1] if err else "알 수 없는 오류"
+    if "VST" in last or "플러그인" in last or "passthrough" in last.lower():
+        last = "VST 플러그인이 소리를 처리하지 않습니다 (MultiDrive PRO 체험판 · 라이선스 상태 확인 필요)."
+    return last
+
+
+def adjust(bundle, py, req):
+    """노브 직접 조절 → 조정한 소리 wav 경로(번들 기준). 같은 요청은 캐시."""
+    kind, sid, dry = req.get("kind"), req.get("id", ""), req.get("dry", "")
+    sample = bundle / str(kind) / sid
+    folder = sample / dry if dry else sample
+    if kind not in ("separated", "isolated") or ".." in sid + dry or "/" in sid + dry or not (folder / "result.json").is_file():
+        return False, "샘플을 찾지 못했습니다."
+    spec = {k: req.get(k) for k in ("rank", "values", "crunch", "eq", "room_mix", "room_size")}
+    key = hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:12]
+    out = folder / "adjust" / f"{key}.wav"
+    rel = out.relative_to(bundle).as_posix()
+    if out.is_file():
+        return True, rel
+    out.parent.mkdir(exist_ok=True)
+    job = out.with_suffix(".json")
+    job.write_text(json.dumps({**spec, "dry_dir": str(folder), "sample_dir": str(sample), "out": str(out)}), encoding="utf-8")
+    proc = run_custom(py, ["adjust", "--json", str(job)])
+    job.unlink(missing_ok=True)
+    return (True, rel) if proc.returncode == 0 else (False, error_text(proc))
 
 
 def project_python(arg):
@@ -126,19 +167,13 @@ def render_upload(bundle, py, sample, wav, search, label):
     name = time.strftime("up%m%d_%H%M%S")
     upload = folder / f"dry_{name}_input.wav"
     upload.write_bytes(wav)
-    cmd = [py, str(WEB / "custom_dry.py"), "render", "--bundle", str(bundle), "--sample", sample,
-           "--dry", str(upload), "--name", name, "--label", label or "올린 원음"] + (["--search"] if search else [])
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    proc = run_custom(py, ["render", "--bundle", str(bundle), "--sample", sample, "--dry", str(upload), "--name", name,
+                           "--label", label or "올린 원음"] + (["--search"] if search else []))
     upload.unlink(missing_ok=True)
     if proc.returncode == 0:
         return True, f"dry_{name}"
     shutil.rmtree(folder / f"dry_{name}", ignore_errors=True)  # 실패하면 반쯤 만든 폴더를 남기지 않음
-    err = (proc.stderr or proc.stdout).strip().splitlines()
-    last = err[-1] if err else "알 수 없는 오류"
-    if "VST" in last or "플러그인" in last or "passthrough" in last.lower():
-        last = "VST 플러그인이 소리를 처리하지 않습니다 (MultiDrive PRO 체험판 · 라이선스 상태 확인 필요)."
-    return False, last
+    return False, error_text(proc)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -147,8 +182,22 @@ class Handler(SimpleHTTPRequestHandler):
         self.py = py
         super().__init__(*args, directory=str(WEB), **kwargs)
 
+    def send_json(self, ok, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(200 if ok else 500)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         url = urlparse(self.path)
+        if url.path == "/api/adjust":
+            size = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(size) or b"{}") if 0 < size < 100_000 else {}
+            ok, msg = adjust(self.bundle, self.py, req)
+            self.send_json(ok, {"ok": ok, "url": f"bundle/{msg}" if ok else None, "error": None if ok else msg})
+            return
         if url.path != "/api/render":
             self.send_error(404)
             return
