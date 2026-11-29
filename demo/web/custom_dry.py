@@ -209,6 +209,44 @@ def cmd_render(a):
     print(json.dumps({"ok": True, "folder": str(out), "drives": [c["drive"] for c in res["candidates"]]}, ensure_ascii=False))
 
 
+GUITARS = {"strat_chords": "Strat 코드", "ibanez_chords": "Ibanez 코드", "ibanez_neck_hu": "Ibanez 넥 험버커",
+           "ibanez_bridge_hu": "Ibanez 브리지 험버커", "ibanez_bridge_neck_sc": "Ibanez 싱글코일"}
+
+
+def cmd_paired(a):
+    """같은 연주 짝 데이터 가져오기 (Step 2 탐색 결과): 기타 원음(dry) · 목표 · 그 원음으로 찾은 결과가 이미 렌더돼 있음.
+    → bundle/paired/<번호>/ (VST 불필요). --src = 공유 드라이브 results/step2_real_v1, --list = 청취 세트 정답표 csv."""
+    bundle, src = Path(a.bundle), Path(a.src)
+    rows_ = list(csv.DictReader(open(a.list, encoding="utf-8-sig")))
+    effs = effects()
+    for n, r in enumerate(rows_, 1):
+        sid = r["샘플"]
+        hits = list((src / "search" / "shards").glob(f"*/samples/{sid}"))
+        if not hits:
+            print(f"없음: {sid}")
+            continue
+        s = hits[0]
+        res = json.loads((s / "result.json").read_text(encoding="utf-8"))
+        out = bundle / "paired" / f"pair_{n:02d}"
+        out.mkdir(parents=True, exist_ok=True)
+        dry, _ = read_mono(s / "dry.wav", SR)
+        target, _ = read_mono(s / "target.wav", SR)
+        wet, _ = read_mono(s / "cma_best.wav", SR)
+        write(out / "dry.wav", dry)
+        write(out / "target.wav", target)
+        write(out / "top1.wav", wet)
+        for suffix, (mix, size) in ROOMS.items():
+            write(out / f"top1{suffix}.wav", apply_room(wet, SR, mix, size))
+        chain = res["ranked"][0]["chain"]
+        guitar = GUITARS.get(r.get("기타", ""), r.get("기타", ""))
+        (out / "result.json").write_text(json.dumps({
+            "id": out.name, "kind": "paired", "source_sample": sid, "guitar": guitar,
+            "title": f"{guitar} 연주 · 목표 톤 {n}",
+            "candidates": [{"rank": 1, **describe(chain, effs), "afx_distance": None, "chain": chain}],
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"{out.name} ← {sid}", flush=True)
+
+
 def cmd_cleanclip(a):
     """실물 녹음 앞부분의 클린 연주를 clean.wav로 저장 (듣기용 '실물 원음', VST 불필요). 목표와 같은 음량 기준."""
     bundle = Path(a.bundle)
@@ -255,6 +293,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("adjust").add_argument("--json", required=True, help="serve.py가 만든 요청 JSON")
+    pp = sub.add_parser("paired")
+    pp.add_argument("--bundle", required=True)
+    pp.add_argument("--src", required=True, help="results/step2_real_v1 폴더 (search/shards/*/samples/ 포함)")
+    pp.add_argument("--list", required=True, help="샘플 목록 csv ('샘플', '기타' 열; outputs/step2_listening/정답표_청취후에_열기.csv)")
     for name in ("targets", "clean", "render", "cleanclip"):
         s = sub.add_parser(name)
         s.add_argument("--bundle", required=True)
@@ -269,7 +311,7 @@ def main(argv=None):
     r.add_argument("--search", action="store_true", help="이 원음으로 처음부터 다시 탐색")
     a = p.parse_args(argv)
     {"targets": cmd_targets, "clean": cmd_clean, "render": cmd_render, "cleanclip": cmd_cleanclip,
-     "adjust": cmd_adjust}[a.cmd](a)
+     "adjust": cmd_adjust, "paired": cmd_paired}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -152,11 +152,9 @@ const D = () => state.cur.dries[state.dry];  // 지금 고른 기타 원음 (결
 // optional: 파일이 있을 때만 버튼을 보임
 const SOURCES = [
   { key: "target", k: "목표", n: () => "목표 톤", file: () => "target.wav", where: "item", note: () => "따라 하고 싶은 기준 소리 (곡 · 녹음의 앞부분)" },
-  { key: "clean",  k: "실물 원음", n: () => "녹음 속 클린 연주", file: () => "clean.wav", where: "item", optional: true, note: () => "같은 녹음 앞부분의 클린 연주 — 목표(페달을 켠 소리)와 같은 기타 · 같은 연주자" },
-  { key: "dry",    k: "원재료", n: () => "기타 원음", file: () => "dry.wav", where: "dry", note: () => `이펙터 없는 ${D().label} — 대조 · 결과는 모두 이 연주에 설정을 건 소리` },
-  { key: "base",   k: "대조", n: () => "1위 페달 기본 노브", file: () => "baseline_default.wav", where: "dry", note: () => "노브를 찾기 전: 1위 페달을 기본값으로 둔 소리" },
-  { key: "res",    k: "결과", n: () => `${state.rank}위 설정`, file: () => `top${state.rank}${state.room}.wav`, where: "dry", room: true, note: () => "찾은 노브 + 앰프 크런치, 음량은 목표에 맞춤" },
-  { key: "eq",     k: "결과 + 녹음 EQ", n: () => `${state.rank}위 + EQ`, file: () => `top${state.rank}_eq${state.room}.wav`, where: "dry", room: true, note: () => "+EQ: 원곡 녹음의 밝기를 맞춘 참고 소리 (실제로는 앰프 EQ로 비슷하게 맞출 수 있음)" },
+  { key: "dry",    k: "원재료", n: () => "기타 원음", file: () => "dry.wav", where: "dry", note: () => `이펙터 없는 ${D().label} — 결과는 이 연주에 설정을 건 소리` },
+  { key: "res",    k: "결과", n: () => (D().candidates.length > 1 ? `${state.rank}위 설정` : "찾은 설정"), file: () => `top${state.rank}${state.room}.wav`, where: "dry", room: true, note: () => "찾은 노브 + 앰프 크런치, 음량은 목표에 맞춤" },
+  { key: "eq",     k: "결과 + 녹음 EQ", optional: true, n: () => (D().candidates.length > 1 ? `${state.rank}위 + EQ` : "찾은 설정 + EQ"), file: () => `top${state.rank}_eq${state.room}.wav`, where: "dry", room: true, note: () => "+EQ: 원곡 녹음의 밝기를 맞춘 참고 소리 (실제로는 앰프 EQ로 비슷하게 맞출 수 있음)" },
   { key: "adj",    k: "직접 조절", n: () => "조정한 소리", file: () => "", where: "adj", optional: true, note: () => adjNote() },
 ];
 
@@ -168,8 +166,7 @@ function renderList() {
   const sections = [];
   const featured = (state.manifest.featured || []).map((id) => state.items.get(id)).filter(Boolean);
   const groups = state.manifest.groups.map((g) => [`${g.label} (${g.items.length})`, g.items]);
-  const paired = state.manifest.groups[0]?.label.startsWith("클린") ? [groups.shift()] : [];
-  sections.push(...paired);  // 클린 · 이펙트 같은 리프 녹음이 맨 위
+  sections.push(groups.shift());  // 내 기타 원음 → 목표 톤 (짝이 맞는 원음)이 맨 위
   if (featured.length) sections.push(["추천 시연", featured]);
   sections.push(...groups);
   list.innerHTML = sections.map(([label, items]) => `
@@ -177,7 +174,7 @@ function renderList() {
     ${items.map((it) => {
       const top = it.candidates[0];
       const p = PEDALS[top?.drive] || {};
-      const sub = it.kind === "isolated" ? (it.truth_drive ? "실물 녹음 · 정답 있음" : "실물 녹음 · 7종 밖 페달") : `실제 곡 · 1위 ${p.name || "-"}`;
+      const sub = it.kind === "paired" ? `내 원음으로 찾기 · ${p.name || "-"}` : it.kind === "isolated" ? `페달 데모 · ${p.name || "-"}` : `실제 곡 · ${p.name || "-"}`;
       return `<button class="item" data-id="${it.id}"><span class="dot" style="background:${p.body || "#555"}"></span>
         <span><div class="t">${titleOf(it)}</div><div class="s">${sub}</div></span></button>`;
     }).join("")}`).join("") +
@@ -194,10 +191,9 @@ function select(id) {
   state.rank = 1;
   if (location.hash.slice(1) !== id) history.replaceState(null, "", `#${id}`);
   document.querySelectorAll(".item").forEach((b) => b.classList.toggle("on", b.dataset.id === id));
-  $("targetKind").textContent = it.kind === "isolated" ? "목표 톤 · 실물 페달 녹음" : "목표 톤 · 실제 곡에서 분리한 기타";
+  $("targetKind").textContent = { paired: "목표 톤 · 내 기타 원음과 짝", isolated: "목표 톤 · 페달 데모 녹음", separated: "목표 톤 · 실제 곡에서 분리한 기타" }[it.kind];
   $("targetTitle").textContent = titleOf(it);
   renderDries();
-  renderAnswer();
   renderBoard();
   resetAdj();
   setSource("target", { reset: true });
@@ -214,7 +210,6 @@ function selectDry(i) {
   state.dry = i;
   state.rank = 1;
   renderDries();
-  renderAnswer();
   renderBoard();
   resetAdj();
   if (state.src !== "target") setSource(state.src);
@@ -222,11 +217,12 @@ function selectDry(i) {
 }
 
 function renderBoard() {
+  $("boardTitle").textContent = D().candidates.length > 1 ? "비슷한 설정 3개" : "찾은 설정";
   $("board").innerHTML = D().candidates.map((c) => {
     const p = PEDALS[c.drive];
     const db = +c.amp_crunch_db || 0;
     return `<button class="slot" data-rank="${c.rank}">
-      <div class="rank"><b>${c.rank}위</b> 톤 거리 ${(+c.afx_distance).toFixed(3)}</div>
+      <div class="rank"><b>${D().candidates.length > 1 ? `${c.rank}위` : "찾은 설정"}</b></div>
       ${pedalSVG(c.drive, c.knobs)}
       <div class="pname">${p.name}</div>
       <div class="pkind">${p.kind}</div>
@@ -260,34 +256,6 @@ function markRank() {
   const c = D().candidates[state.rank - 1];
   $("chain").innerHTML = `<span>${D().label}</span><i>→</i><span class="hl">${PEDALS[c.drive].name}</span><i>→</i><span class="hl">앰프 크런치 ${(+c.amp_crunch_db || 0).toFixed(1)} dB</span><i>→</i><span>캐비닛 (Marshall 4x12)</span>${state.room ? `<i>→</i><span class="hl">리버브 ${state.room === "_room1" ? "약" : "강"}</span>` : ""}`;
 }
-
-// ---------- 정답 ----------
-function renderAnswer() {
-  const it = state.cur;
-  const card = $("answerCard");
-  card.hidden = it.kind !== "isolated";
-  $("answerBody").hidden = true;
-  $("answerBtn").textContent = "정답 보기";
-  if (card.hidden) return;
-  const knobs = (it.knobs_clock || "").split(/\s+/).filter(Boolean).map((kv) => {
-    const [k, v] = kv.split("=");
-    const val = /^\d+(\.\d+)?$/.test(v || "") ? `${v}시` : (v || "");
-    return `${k} ${val}`;
-  }).join(" · ");
-  const ranks = D().candidates.map((c) => c.drive);
-  let badge;
-  if (!it.truth_drive) badge = `<span class="badge none">7종에 없는 페달 → 가장 비슷한 설정을 제안</span>`;
-  else if (ranks[0] === it.truth_drive) badge = `<span class="badge good">정답 페달이 1위</span>`;
-  else if (ranks.includes(it.truth_drive)) badge = `<span class="badge mid">정답 페달이 ${ranks.indexOf(it.truth_drive) + 1}위 (3개 안)</span>`;
-  else badge = `<span class="badge none">정답 페달이 3개 안에 없음</span>`;
-  $("answerBody").innerHTML = `<div><span class="muted">실물 페달</span> <b>${it.reference_pedal || "-"}</b></div>
-    <div><span class="muted">노브 위치</span> ${knobs || "-"}</div>${badge}`;
-}
-$("answerBtn").addEventListener("click", () => {
-  const body = $("answerBody");
-  body.hidden = !body.hidden;
-  $("answerBtn").textContent = body.hidden ? "정답 보기" : "정답 숨기기";
-});
 
 // ---------- 재생 ----------
 function avail(s) {

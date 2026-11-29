@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent.parent
 CANDIDATE_BUNDLES = (ROOT / "results" / "demo_bundle_v1", ROOT / "outputs" / "stylematch" / "demo_bundle_v1")
-GROUPS = (("separated", "실제 곡"), ("isolated", "실물 페달 녹음"))
+GROUPS = (("paired", "내 기타 원음 → 목표 톤"), ("separated", "실제 곡"), ("isolated", "페달 데모 녹음"))
 
 
 def find_bundle(arg):
@@ -55,12 +55,6 @@ def song_title(source_file, fallback):
     return title.replace("AC_DC", "AC/DC").replace("_", " ").strip()
 
 
-def recording_title(data):
-    label = data.get("reference_pedal_label") or data.get("id")
-    knobs = (data.get("knobs_clock") or "").replace("=", " ")
-    return f"{label} · {knobs}" if knobs else label
-
-
 def candidates_of(data):
     return [{k: c.get(k) for k in ("rank", "drive", "pedal", "knobs", "amp_crunch_db", "afx_distance")}
             for c in data.get("candidates", [])]
@@ -75,7 +69,8 @@ def dries_of(folder, kind, data):
         out.append({"name": sub.parent.name, "label": d.get("dry_label") or sub.parent.name[4:],
                     "mode": d.get("mode"), "base": f"{base}{sub.parent.name}/",
                     "files": sorted(p.name for p in sub.parent.glob("*.wav")), "candidates": candidates_of(d)})
-    out.append({"name": "", "label": "공통 Strat 연주", "mode": "search", "base": base,
+    label = f"내 기타 원음 ({data['guitar']})" if data.get("guitar") else "공통 Strat 연주"
+    out.append({"name": "", "label": label, "mode": "search", "base": base,
                 "files": sorted(p.name for p in folder.glob("*.wav")), "candidates": candidates_of(data)})
     return out
 
@@ -86,27 +81,22 @@ def build_manifest(bundle):
     groups = []
     for kind, label in GROUPS:
         items = []
-        for rj in sorted((bundle / kind).glob("*/result.json")):
+        for n, rj in enumerate(sorted((bundle / kind).glob("*/result.json")), 1):
             d = json.loads(rj.read_text(encoding="utf-8"))
             folder = rj.parent
             files = sorted(p.name for p in folder.glob("*.wav"))
             items.append({
                 "id": folder.name,
                 "kind": kind,
-                "title": song_title(d.get("source_file"), folder.name) if kind == "separated" else recording_title(d),
+                # 사용자용 화면: 페달 데모 녹음은 이름에 페달 · 노브(정답)가 드러나지 않게 번호로
+                "title": (song_title(d.get("source_file"), folder.name) if kind == "separated"
+                          else d.get("title", folder.name) if kind == "paired" else f"페달 데모 녹음 {n}"),
+                "guitar": d.get("guitar"),
                 "base": f"bundle/{kind}/{folder.name}/",
                 "files": files,
-                "truth_drive": d.get("truth_drive"),
-                "reference_pedal": d.get("reference_pedal_label"),
-                "knobs_clock": d.get("knobs_clock"),
                 "candidates": candidates_of(d),
                 "dries": dries_of(folder, kind, d),
             })
-        if kind == "isolated":  # 같은 리프의 클린(dry) · 이펙트(wet) 녹음이 함께 있는 것을 맨 위 그룹으로
-            paired = [it for it in items if "clean.wav" in it["files"]]
-            items = [it for it in items if "clean.wav" not in it["files"]]
-            if paired:
-                groups.insert(0, {"kind": kind, "label": "클린 · 이펙트 같은 리프 녹음", "items": paired})
         if items:
             groups.append({"kind": kind, "label": label, "items": items})
     return {"featured": featured.get("featured", []), "titles": featured.get("titles", {}), "groups": groups}
@@ -131,7 +121,7 @@ def adjust(bundle, py, req):
     kind, sid, dry = req.get("kind"), req.get("id", ""), req.get("dry", "")
     sample = bundle / str(kind) / sid
     folder = sample / dry if dry else sample
-    if kind not in ("separated", "isolated") or ".." in sid + dry or "/" in sid + dry or not (folder / "result.json").is_file():
+    if kind not in ("paired", "separated", "isolated") or ".." in sid + dry or "/" in sid + dry or not (folder / "result.json").is_file():
         return False, "샘플을 찾지 못했습니다."
     spec = {k: req.get(k) for k in ("rank", "values", "crunch", "eq", "room_mix", "room_size")}
     key = hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:12]
